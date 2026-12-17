@@ -1,0 +1,16 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Local runtime campaign database
+data/
+
+# AI / design-system internal docs
+design-system/
+
+# Environment & editor files
+.env
+.env.local
+.DS_Store
+Thumbs.db
