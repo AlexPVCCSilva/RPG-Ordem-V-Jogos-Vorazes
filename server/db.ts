@@ -617,8 +617,80 @@ function migrateDatabaseIfNeeded(db: StoredDatabase): boolean {
   return mutated;
 }
 
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+const SUPABASE_KEY =
+  process.env.SUPABASE_SECRET_KEY ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  "";
+const SUPABASE_ROW_ID = process.env.SUPABASE_CAMPAIGN_ID || "main-campaign";
+
+function isSupabaseConfigured(): boolean {
+  return Boolean(SUPABASE_URL && SUPABASE_KEY);
+}
+
+async function loadFromSupabase(): Promise<StoredDatabase | null> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/campaign_store?id=eq.${encodeURIComponent(SUPABASE_ROW_ID)}&select=data`,
+    {
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+      },
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Supabase load failed (${res.status}): ${await res.text()}`);
+  }
+  const rows = (await res.json()) as Array<{ data?: StoredDatabase }>;
+  return rows[0]?.data ?? null;
+}
+
+async function saveToSupabase(nextDb: StoredDatabase): Promise<void> {
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/campaign_store?on_conflict=id`,
+    {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        id: SUPABASE_ROW_ID,
+        data: nextDb,
+        updated_at: new Date().toISOString(),
+      }),
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Supabase save failed (${res.status}): ${await res.text()}`);
+  }
+}
+
 export async function loadDb(): Promise<StoredDatabase> {
   if (cachedDb) return cachedDb;
+
+  if (isSupabaseConfigured()) {
+    try {
+      const remote = await loadFromSupabase();
+      if (remote) {
+        cachedDb = remote;
+        if (migrateDatabaseIfNeeded(cachedDb)) {
+          await saveDb(cachedDb);
+        }
+        console.log("[DB] Loaded campaign from Supabase.");
+        return cachedDb;
+      }
+      cachedDb = createInitialDatabase();
+      await saveDb(cachedDb);
+      console.log("[DB] Initialized new campaign in Supabase.");
+      return cachedDb;
+    } catch (err) {
+      console.error("[DB] Supabase load error, falling back to local JSON:", err);
+    }
+  }
+
   await fs.mkdir(DATA_DIR, { recursive: true });
   try {
     const raw = await fs.readFile(DB_PATH, "utf-8");
@@ -637,6 +709,14 @@ export async function loadDb(): Promise<StoredDatabase> {
 export async function saveDb(nextDb: StoredDatabase): Promise<void> {
   cachedDb = nextDb;
   writeQueue = writeQueue.then(async () => {
+    if (isSupabaseConfigured()) {
+      try {
+        await saveToSupabase(nextDb);
+        return;
+      } catch (err) {
+        console.error("[DB] Supabase save error, saving local backup:", err);
+      }
+    }
     await fs.mkdir(DATA_DIR, { recursive: true });
     const tmpPath = `${DB_PATH}.tmp`;
     await fs.writeFile(tmpPath, JSON.stringify(nextDb, null, 2), "utf-8");
