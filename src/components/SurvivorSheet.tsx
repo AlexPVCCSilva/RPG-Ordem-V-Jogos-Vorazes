@@ -75,6 +75,7 @@ export function SurvivorSheet({
   );
   const [skillFilter, setSkillFilter] = useState("");
   const [onlyTrained, setOnlyTrained] = useState(false);
+  const [skillLimitWarning, setSkillLimitWarning] = useState<string | null>(null);
 
   // Situational roll modifier bar (extra +/- d20s or situational flat modifier when clicking sheet rolls)
   const [bonusDice, setBonusDice] = useState(0);
@@ -1174,6 +1175,22 @@ export function SurvivorSheet({
                   )}
                 </div>
 
+                {skillLimitWarning && (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 border-b border-red-500/40 bg-red-500/15 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300"
+                  >
+                    <span>{skillLimitWarning}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSkillLimitWarning(null)}
+                      className="shrink-0 underline hover:opacity-80 cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                )}
+
                 {/* Quick Filter Bar */}
                 <div className="flex items-center justify-between gap-2 border-b border-[var(--sheet-line)] px-3 py-1.5 bg-[var(--sheet-paper)]/60">
                   <div className="relative flex-1">
@@ -1339,10 +1356,7 @@ export function SurvivorSheet({
                             const active = st.training === tier;
                             const lockedOriginUntoggle =
                               !isGm && isOriginLocked && active && tier === "T";
-                            const isDisabled =
-                              readOnly ||
-                              lockedOriginUntoggle ||
-                              blockedByIntLimiter;
+                            const isDisabled = readOnly || lockedOriginUntoggle;
                             const tierLabel = lockedOriginUntoggle
                               ? `Treinada automaticamente pela Origem ${matchedOrigin?.name || character.origin}`
                               : blockedByIntLimiter
@@ -1359,7 +1373,25 @@ export function SurvivorSheet({
                                 disabled={isDisabled}
                                 title={tierLabel}
                                 aria-label={`${skill.name} — ${tierLabel}`}
-                                onClick={() =>
+                                onClick={() => {
+                                  if (
+                                    !active &&
+                                    st.training === "none" &&
+                                    !isOriginLocked &&
+                                    skillSlots.isAtLimit
+                                  ) {
+                                    if (!isGm) {
+                                      setSkillLimitWarning(
+                                        `Limite de perícias atingido (${skillSlots.usedClassSlots}/${skillSlots.totalClassSlots})! Pela regra de Sobrevivente (1 + Intelecto), desmarque outra perícia ou aumente seu Intelecto.`
+                                      );
+                                      return;
+                                    }
+                                    setSkillLimitWarning(
+                                      `Aviso (Mestre): ${character.characterName} ultrapassou o limite de 1 + Intelecto (${skillSlots.usedClassSlots + 1}/${skillSlots.totalClassSlots}).`
+                                    );
+                                  } else {
+                                    setSkillLimitWarning(null);
+                                  }
                                   updateSkill(skill.id, {
                                     training: active
                                       ? isOriginLocked
@@ -1370,13 +1402,15 @@ export function SurvivorSheet({
                                       !active || isOriginLocked
                                         ? true
                                         : st.marked,
-                                  })
-                                }
+                                  });
+                                }}
                                 className={cn(
                                   "flex h-4 w-4 items-center justify-center border border-[var(--sheet-border)] font-condensed text-[10px] font-extrabold transition-colors",
                                   active
                                     ? "bg-[var(--sheet-ink)] text-[var(--sheet-paper)]"
-                                    : "bg-transparent text-[var(--sheet-ink-muted)]/60 hover:text-[var(--sheet-ink)]",
+                                    : blockedByIntLimiter
+                                      ? "bg-transparent text-[var(--sheet-ink-muted)]/35 hover:border-red-500/70"
+                                      : "bg-transparent text-[var(--sheet-ink-muted)]/60 hover:text-[var(--sheet-ink)]",
                                   isDisabled
                                     ? "cursor-not-allowed opacity-40"
                                     : "cursor-pointer"
