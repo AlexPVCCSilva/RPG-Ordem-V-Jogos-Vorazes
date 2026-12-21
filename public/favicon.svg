@@ -1,0 +1,8 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="32" cy="32" r="30" fill="#0E1016" stroke="#C9A24D" stroke-width="3" />
+  <circle cx="32" cy="32" r="24" stroke="#C9A24D" stroke-width="1" stroke-opacity="0.6" />
+  <!-- Stylized Capitol Eagle Wings & Central Crest -->
+  <path d="M32 14L35 24L49 18L42 29L51 32L37 35L32 48L27 35L13 32L22 29L15 18L29 24L32 14Z" fill="#C9A24D" />
+  <circle cx="32" cy="51" r="6" fill="#0E1016" stroke="#C9A24D" stroke-width="2" />
+  <text x="32" y="54" text-anchor="middle" fill="#C9A24D" font-family="serif" font-weight="bold" font-size="8">C</text>
+</svg>
