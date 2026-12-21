@@ -31,7 +31,9 @@ import {
   Users,
 } from "lucide-react";
 import {
+  CAPITOL_SKILLS,
   PRESET_CONDITIONS,
+  SURVIVOR_ORIGINS,
   calculateSurvivorStats,
   type BondRelationType,
   type CampaignBond,
@@ -143,6 +145,9 @@ export function GmDashboardView({
   const [campName, setCampName] = useState(state?.campaignName || "");
   const [campSub, setCampSub] = useState(state?.campaignSubtitle || "");
   const [sessLabel, setSessLabel] = useState(state?.currentSessionLabel || "");
+  const [allowSelfReg, setAllowSelfReg] = useState(
+    state?.allowPlayerSelfRegister !== false
+  );
   const [newGmPass, setNewGmPass] = useState("");
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -328,6 +333,7 @@ export function GmDashboardView({
         campaignName: campName,
         campaignSubtitle: campSub,
         currentSessionLabel: sessLabel,
+        allowPlayerSelfRegister: allowSelfReg,
         newGmPassword: newGmPass.trim() || undefined,
       }),
     });
@@ -500,13 +506,32 @@ export function GmDashboardView({
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="np-orig">Origem</Label>
-                    <Input
+                    <Label htmlFor="np-orig">Origem (Regra Sobrevivente)</Label>
+                    <select
                       id="np-orig"
                       value={newOrigin}
                       onChange={(e) => setNewOrigin(e.target.value)}
-                      placeholder="Ex: Pescadora de Recife"
-                    />
+                      className="flex h-9 w-full rounded-md border border-border bg-background px-3 py-1 text-sm text-foreground focus:border-primary focus:outline-none"
+                    >
+                      <option value="">— Selecionar Origem —</option>
+                      {SURVIVOR_ORIGINS.map((o) => {
+                        const skillsText = [
+                          ...o.trainedSkills.map(
+                            (sid) =>
+                              CAPITOL_SKILLS.find((s) => s.id === sid)?.name ||
+                              sid
+                          ),
+                          ...(o.extraSkillChoices
+                            ? [`+${o.extraSkillChoices} livre(s)`]
+                            : []),
+                        ].join(", ");
+                        return (
+                          <option key={o.id} value={o.name}>
+                            {o.name} ({skillsText})
+                          </option>
+                        );
+                      })}
+                    </select>
                   </div>
                 </div>
 
@@ -586,6 +611,7 @@ export function GmDashboardView({
                 char.attributes,
                 char.stage,
                 {
+                  origin: char.origin,
                   pvBonus: char.pvBonus,
                   peBonus: char.peBonus,
                   sanBonus: char.sanBonus,
@@ -1872,6 +1898,22 @@ export function GmDashboardView({
                       onChange={(e) => setSessLabel(e.target.value)}
                     />
                   </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-background/60 p-3 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={allowSelfReg}
+                      onChange={(e) => setAllowSelfReg(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-amber-500"
+                    />
+                    <span>
+                      <strong className="text-foreground block">
+                        Permitir Autocadastro de Jogadores (Quiz de Criação)
+                      </strong>
+                      <span className="text-muted-foreground">
+                        Exibe o botão &ldquo;Criar Conta &amp; Ficha&rdquo; na tela de Login para que novos players criem seu próprio usuário e montem o personagem passo a passo.
+                      </span>
+                    </span>
+                  </label>
                   <div className="space-y-1">
                     <Label>Nova Senha do Mestre (deixe em branco para manter)</Label>
                     <Input

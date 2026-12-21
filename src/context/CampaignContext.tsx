@@ -43,7 +43,23 @@ export interface PublicRosterInfo {
   campaignSubtitle: string;
   currentSessionLabel: string;
   gmDisplayName: string;
+  allowPlayerSelfRegister?: boolean;
   players: PublicRosterPlayer[];
+}
+
+export interface PlayerRegistrationPayload {
+  playerName: string;
+  username: string;
+  accessCode: string;
+  characterName: string;
+  concept: string;
+  appearance: string;
+  district: string;
+  districtDetail: string;
+  portraitUrl: string;
+  attributes: CharacterSheet["attributes"];
+  origin: string;
+  selectedSkillIds: string[];
 }
 
 export interface OnlinePresenceUser {
@@ -122,6 +138,7 @@ interface CampaignContextValue {
   loading: boolean;
   loginAsGm: (password: string) => Promise<void>;
   loginAsPlayer: (usernameOrId: string, accessCode: string) => Promise<void>;
+  registerPlayer: (payload: PlayerRegistrationPayload) => Promise<void>;
   logout: () => Promise<void>;
   refreshRoster: () => Promise<void>;
   updateCharacter: (
@@ -559,6 +576,23 @@ export function CampaignProvider({ children }: { children: React.ReactNode }) {
     [apiFetch]
   );
 
+  const registerPlayer = useCallback(
+    async (payload: PlayerRegistrationPayload) => {
+      const data = await apiFetch<{
+        session: AuthSession;
+        state: CampaignState;
+      }>("/api/public/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      tokenRef.current = data.session.token;
+      localStorage.setItem(SESSION_STORAGE_KEY, data.session.token);
+      setSession(data.session);
+      setState(data.state);
+    },
+    [apiFetch]
+  );
+
   const logout = useCallback(async () => {
     try {
       await apiFetch("/api/auth/logout", { method: "POST" });
@@ -759,6 +793,7 @@ export function CampaignProvider({ children }: { children: React.ReactNode }) {
         loading,
         loginAsGm,
         loginAsPlayer,
+        registerPlayer,
         logout,
         refreshRoster,
         updateCharacter,

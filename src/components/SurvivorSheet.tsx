@@ -3,6 +3,7 @@ import {
   Check,
   Dices,
   FileText,
+  Lock,
   Minus,
   Moon,
   Plus,
@@ -10,11 +11,16 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import {
   ATTRIBUTE_LABELS,
   CAPITOL_SKILLS,
+  SURVIVOR_ORIGINS,
+  calculateSurvivorAttributeBudget,
+  calculateSurvivorSkillSlots,
   calculateSurvivorStats,
+  findOriginDefinition,
   formatAttributeDicePool,
   getSkillTotalBonus,
   type AttributeKey,
@@ -43,16 +49,19 @@ export function SurvivorSheet({
   hideVisualPanel = false,
 }: SurvivorSheetProps) {
   const {
+    session,
     updateCharacter,
     rollDice,
     sheetPaperMode,
     toggleSheetPaperMode,
   } = useCampaign();
+  const isGm = session?.role === "gm";
 
   // Local text drafts synced cleanly on blur so typing never stutters over WebSockets
   const [characterName, setCharacterName] = useState(character.characterName);
   const [playerName, setPlayerName] = useState(character.playerName);
   const [origin, setOrigin] = useState(character.origin);
+  const [concept, setConcept] = useState(character.concept ?? "");
   const [district, setDistrict] = useState(character.district);
   const [districtDetail, setDistrictDetail] = useState(
     character.districtDetail
@@ -61,7 +70,7 @@ export function SurvivorSheet({
     character.inventoryNotes
   );
   const [personalNotes, setPersonalNotes] = useState(character.personalNotes);
-  const [notesTab, setNotesTab] = useState<"inventario" | "pessoal">(
+  const [notesTab, setNotesTab] = useState<"inventario" | "pessoal" | "conceito">(
     "inventario"
   );
   const [skillFilter, setSkillFilter] = useState("");
@@ -77,6 +86,7 @@ export function SurvivorSheet({
     setCharacterName(character.characterName);
     setPlayerName(character.playerName);
     setOrigin(character.origin);
+    setConcept(character.concept ?? "");
     setDistrict(character.district);
     setDistrictDetail(character.districtDetail);
     setInventoryNotes(character.inventoryNotes);
@@ -86,6 +96,7 @@ export function SurvivorSheet({
     character.characterName,
     character.playerName,
     character.origin,
+    character.concept,
     character.district,
     character.districtDetail,
     character.inventoryNotes,
@@ -93,12 +104,26 @@ export function SurvivorSheet({
   ]);
 
   const stats = calculateSurvivorStats(character.attributes, character.stage, {
+    origin: character.origin,
     pvBonus: character.pvBonus,
     peBonus: character.peBonus,
     sanBonus: character.sanBonus,
     defenseEquip: character.defenseEquip,
     defenseOthers: character.defenseOthers,
   });
+
+  const attrBudget = calculateSurvivorAttributeBudget(
+    character.attributes,
+    character.stage,
+    character.extraAttrPoints ?? 0
+  );
+  const skillSlots = calculateSurvivorSkillSlots(
+    character.attributes.int,
+    character.origin,
+    character.skills,
+    character.extraSkillSlots ?? 0
+  );
+  const matchedOrigin = findOriginDefinition(character.origin);
 
   async function savePatch(patch: Partial<CharacterSheet>) {
     if (readOnly) return;
@@ -389,7 +414,7 @@ export function SurvivorSheet({
 
       {/* Optional Expandable Extra Max Modifiers (PV/PE/SAN Permanent Bonuses & Rest) */}
       {showBonusesConfig && !readOnly && (
-        <div className="rounded-xl border border-primary/30 bg-card/90 p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+        <div className="rounded-xl border border-primary/30 bg-card/90 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
           <div className="space-y-1">
             <label className="font-semibold text-muted-foreground">
               Bônus Extra de PV Máx
@@ -429,7 +454,37 @@ export function SurvivorSheet({
               className="h-8 w-full rounded border border-border bg-background px-2 font-mono"
             />
           </div>
-          <div className="flex items-end">
+          {isGm && (
+            <>
+              <div className="space-y-1">
+                <label className="font-semibold text-primary">
+                  Slots Extras Perícia (GM)
+                </label>
+                <input
+                  type="number"
+                  value={character.extraSkillSlots ?? 0}
+                  onChange={(e) =>
+                    savePatch({ extraSkillSlots: Number(e.target.value) || 0 })
+                  }
+                  className="h-8 w-full rounded border border-primary/40 bg-background px-2 font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-primary">
+                  Pts Extras Atributo (GM)
+                </label>
+                <input
+                  type="number"
+                  value={character.extraAttrPoints ?? 0}
+                  onChange={(e) =>
+                    savePatch({ extraAttrPoints: Number(e.target.value) || 0 })
+                  }
+                  className="h-8 w-full rounded border border-primary/40 bg-background px-2 font-mono"
+                />
+              </div>
+            </>
+          )}
+          <div className={cn("flex items-end", !isGm && "lg:col-span-3")}>
             <Button
               type="button"
               variant="outline"
@@ -540,26 +595,61 @@ export function SurvivorSheet({
                     />
                   </div>
 
-                  <div className="flex items-baseline gap-2">
-                    <label
-                      htmlFor={`sheet-origin-${character.id}`}
-                      className="font-condensed text-base sm:text-lg font-bold tracking-wider uppercase text-[var(--sheet-ink)] shrink-0"
-                    >
-                      ORIGEM:
-                    </label>
-                    <input
-                      id={`sheet-origin-${character.id}`}
-                      type="text"
-                      readOnly={readOnly}
-                      value={origin}
-                      onChange={(e) => setOrigin(e.target.value)}
-                      onBlur={() => {
-                        if (origin !== character.origin) {
-                          savePatch({ origin: origin.trim() });
-                        }
-                      }}
-                      className="w-full border-b border-[var(--sheet-border)] bg-transparent px-1.5 py-0.5 font-sans text-base font-semibold text-[var(--sheet-ink)] focus:border-[var(--sheet-accent)] focus:outline-none"
-                    />
+                  <div className="space-y-1">
+                    <div className="flex items-baseline gap-2">
+                      <label
+                        htmlFor={`sheet-origin-${character.id}`}
+                        className="font-condensed text-base sm:text-lg font-bold tracking-wider uppercase text-[var(--sheet-ink)] shrink-0"
+                      >
+                        ORIGEM:
+                      </label>
+                      {readOnly ? (
+                        <span className="w-full border-b border-[var(--sheet-border)] px-1.5 py-0.5 font-sans text-base font-semibold text-[var(--sheet-ink)]">
+                          {origin || "—"}
+                        </span>
+                      ) : (
+                        <select
+                          id={`sheet-origin-${character.id}`}
+                          value={matchedOrigin ? matchedOrigin.name : origin}
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            setOrigin(nextVal);
+                            savePatch({ origin: nextVal });
+                          }}
+                          className="w-full cursor-pointer border-b border-[var(--sheet-border)] bg-[var(--sheet-paper)] px-1.5 py-0.5 font-sans text-sm sm:text-base font-semibold text-[var(--sheet-ink)] focus:border-[var(--sheet-accent)] focus:outline-none"
+                        >
+                          <option value="">— Selecionar Origem —</option>
+                          {origin && !matchedOrigin && (
+                            <option value={origin}>
+                              {origin} (Personalizada)
+                            </option>
+                          )}
+                          {SURVIVOR_ORIGINS.map((o) => (
+                            <option key={o.id} value={o.name}>
+                              {o.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    {matchedOrigin && (
+                      <p className="text-[11px] text-[var(--sheet-ink-muted)] leading-tight">
+                        Poder: <strong className="text-[var(--sheet-ink)]">{matchedOrigin.powerName}</strong>{" "}
+                        • Treina:{" "}
+                        <strong className="text-[var(--sheet-ink)]">
+                          {[
+                            ...matchedOrigin.trainedSkills.map(
+                              (sid) =>
+                                CAPITOL_SKILLS.find((s) => s.id === sid)?.name ||
+                                sid
+                            ),
+                            ...(matchedOrigin.extraSkillChoices
+                              ? [`+${matchedOrigin.extraSkillChoices} livre(s)`]
+                              : []),
+                          ].join(" & ")}
+                        </strong>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -633,6 +723,29 @@ export function SurvivorSheet({
                 <AttributePentagram
                   attributes={character.attributes}
                   readOnly={readOnly}
+                  canIncrement={
+                    isGm
+                      ? undefined
+                      : (key) =>
+                          attrBudget.pointsRemaining > 0 &&
+                          character.attributes[key] < attrBudget.maxAttrCap
+                  }
+                  canDecrement={
+                    isGm
+                      ? undefined
+                      : (key) =>
+                          character.attributes[key] > 1 ||
+                          (character.attributes[key] === 1 &&
+                            attrBudget.canReduceAnotherToZero)
+                  }
+                  pointsRemainingBadge={
+                    !isGm
+                      ? {
+                          remaining: attrBudget.pointsRemaining,
+                          maxCap: attrBudget.maxAttrCap,
+                        }
+                      : null
+                  }
                   onChangeAttribute={handleAttributeChange}
                   onRollAttribute={handleRollAttribute}
                 />
@@ -927,7 +1040,7 @@ export function SurvivorSheet({
                         type="button"
                         onClick={() => setNotesTab("inventario")}
                         className={cn(
-                          "px-2 py-0.5 font-condensed text-xs font-bold uppercase tracking-wider border transition-colors",
+                          "cursor-pointer px-2 py-0.5 font-condensed text-xs font-bold uppercase tracking-wider border transition-colors",
                           notesTab === "inventario"
                             ? "border-[var(--sheet-border)] bg-[var(--sheet-paper)] text-[var(--sheet-ink)]"
                             : "border-transparent text-[var(--sheet-ink-muted)] hover:text-[var(--sheet-ink)]"
@@ -937,9 +1050,21 @@ export function SurvivorSheet({
                       </button>
                       <button
                         type="button"
+                        onClick={() => setNotesTab("conceito")}
+                        className={cn(
+                          "cursor-pointer px-2 py-0.5 font-condensed text-xs font-bold uppercase tracking-wider border transition-colors",
+                          notesTab === "conceito"
+                            ? "border-[var(--sheet-border)] bg-[var(--sheet-paper)] text-[var(--sheet-ink)]"
+                            : "border-transparent text-[var(--sheet-ink-muted)] hover:text-[var(--sheet-ink)]"
+                        )}
+                      >
+                        Conceito
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setNotesTab("pessoal")}
                         className={cn(
-                          "px-2 py-0.5 font-condensed text-xs font-bold uppercase tracking-wider border transition-colors",
+                          "cursor-pointer px-2 py-0.5 font-condensed text-xs font-bold uppercase tracking-wider border transition-colors",
                           notesTab === "pessoal"
                             ? "border-[var(--sheet-border)] bg-[var(--sheet-paper)] text-[var(--sheet-ink)]"
                             : "border-transparent text-[var(--sheet-ink-muted)] hover:text-[var(--sheet-ink)]"
@@ -964,6 +1089,21 @@ export function SurvivorSheet({
                           }
                         }}
                         placeholder="Liste armas, equipamentos, utensílios e recursos de sobrevivência..."
+                        className="dossier-lined-textarea w-full resize-y bg-transparent px-1.5 font-sans text-sm text-[var(--sheet-ink)] placeholder:text-[var(--sheet-ink-muted)]/50 focus:outline-none"
+                      />
+                    ) : notesTab === "conceito" ? (
+                      <textarea
+                        aria-label="Conceito e breve história do personagem"
+                        readOnly={readOnly}
+                        rows={8}
+                        value={concept}
+                        onChange={(e) => setConcept(e.target.value)}
+                        onBlur={() => {
+                          if (concept !== (character.concept ?? "")) {
+                            savePatch({ concept });
+                          }
+                        }}
+                        placeholder="Quem é o seu personagem no cotidiano antes do contato com o horror? Qual sua ocupação, personalidade e motivações?"
                         className="dossier-lined-textarea w-full resize-y bg-transparent px-1.5 font-sans text-sm text-[var(--sheet-ink)] placeholder:text-[var(--sheet-ink-muted)]/50 focus:outline-none"
                       />
                     ) : (
@@ -995,6 +1135,43 @@ export function SurvivorSheet({
                   <h3 className="font-condensed text-lg font-extrabold tracking-[0.14em] uppercase text-[var(--sheet-ink)]">
                     PERÍCIAS
                   </h3>
+                </div>
+
+                {/* Automatic 1 + Intelecto & Origin Skill Slot Limiter Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--sheet-border)] bg-[var(--sheet-strip)]/45 px-3 py-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[var(--sheet-ink)]">
+                    <Sparkles className="h-3.5 w-3.5 text-[var(--sheet-accent)] shrink-0" />
+                    <span className="font-condensed font-bold uppercase tracking-wider">
+                      Perícias (1 + INT {character.attributes.int}
+                      {skillSlots.originExtraSlots > 0
+                        ? ` + ${skillSlots.originExtraSlots} Origem`
+                        : ""}
+                      {(character.extraSkillSlots ?? 0) !== 0
+                        ? ` + ${character.extraSkillSlots} Extra`
+                        : ""}
+                      ):
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded px-1.5 py-0.5 font-mono font-extrabold",
+                        skillSlots.isAtLimit
+                          ? "border border-[var(--sheet-border)] bg-[var(--sheet-ink)] text-[var(--sheet-paper)]"
+                          : "border border-[var(--sheet-border)]/50 bg-[var(--sheet-paper)] text-[var(--sheet-ink)]"
+                      )}
+                    >
+                      {skillSlots.usedClassSlots} / {skillSlots.totalClassSlots}
+                    </span>
+                  </div>
+
+                  {skillSlots.originFixedIds.size > 0 ? (
+                    <span className="font-condensed text-[11px] font-bold uppercase tracking-wider text-[var(--sheet-ink-muted)]">
+                      +{skillSlots.originFixedIds.size} Fixas da Origem ({matchedOrigin?.name})
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-[var(--sheet-ink-muted)]">
+                      +1 vaga a cada ponto de Intelecto
+                    </span>
+                  )}
                 </div>
 
                 {/* Quick Filter Bar */}
@@ -1054,40 +1231,63 @@ export function SurvivorSheet({
                     const pool = formatAttributeDicePool(attrVal, bonusDice);
                     const totalBonus = getSkillTotalBonus(st);
                     const attrShort = ATTRIBUTE_LABELS[skill.attribute].short;
+                    const isOriginLocked =
+                      skillSlots.originFixedIds.has(skill.id) || Boolean(st.fromOrigin && matchedOrigin);
+                    const blockedByIntLimiter =
+                      !isGm &&
+                      !isOriginLocked &&
+                      st.training === "none" &&
+                      skillSlots.isAtLimit;
 
                     return (
                       <div
                         key={skill.id}
-                        className="grid grid-cols-12 items-center px-2.5 py-1.5 text-xs transition-colors hover:bg-[var(--sheet-strip)]/45"
+                        className={cn(
+                          "grid grid-cols-12 items-center px-2.5 py-1.5 text-xs transition-colors hover:bg-[var(--sheet-strip)]/45",
+                          isOriginLocked && "bg-[var(--sheet-strip)]/25"
+                        )}
                       >
                         {/* Left checkbox + Clickable Skill Name to Roll */}
-                        <div className="col-span-5 flex items-center gap-2 min-w-0">
+                        <div className="col-span-5 flex items-center gap-1.5 min-w-0">
                           <button
                             type="button"
-                            disabled={readOnly}
+                            disabled={readOnly || (isOriginLocked && !isGm)}
                             aria-label={`Marcar destaque em ${skill.name}`}
                             onClick={() =>
                               updateSkill(skill.id, { marked: !st.marked })
                             }
                             className={cn(
                               "flex h-4 w-4 shrink-0 items-center justify-center border border-[var(--sheet-border)] transition-colors",
-                              st.marked
+                              st.marked || isOriginLocked
                                 ? "bg-[var(--sheet-ink)] text-[var(--sheet-paper)]"
-                                : "bg-transparent"
+                                : "bg-transparent",
+                              !readOnly && !(isOriginLocked && !isGm) && "cursor-pointer"
                             )}
                           >
-                            {st.marked && <Check className="h-3 w-3 stroke-[3]" />}
+                            {(st.marked || isOriginLocked) && (
+                              <Check className="h-3 w-3 stroke-[3]" />
+                            )}
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleRollSkill(skill.id)}
                             title={`Rolar ${skill.name} (${pool.display}${totalBonus !== 0 ? ` ${totalBonus > 0 ? "+" : ""}${totalBonus}` : ""})`}
-                            className="group flex items-center gap-1.5 truncate text-left font-condensed text-sm sm:text-[15px] font-bold tracking-wide text-[var(--sheet-ink)] hover:text-[var(--sheet-accent)]"
+                            className="group flex items-center gap-1 truncate text-left font-condensed text-sm sm:text-[15px] font-bold tracking-wide text-[var(--sheet-ink)] hover:text-[var(--sheet-accent)] cursor-pointer min-w-0"
                           >
                             <span className="truncate">{skill.name}</span>
                             <Dices className="h-3.5 w-3.5 shrink-0 opacity-45 group-hover:opacity-100 transition-opacity" />
                           </button>
+
+                          {isOriginLocked && (
+                            <span
+                              title={`Treinada automaticamente pela Origem ${matchedOrigin?.name || character.origin} (não gasta slots de 1 + Intelecto)`}
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded border border-[var(--sheet-border)]/60 bg-[var(--sheet-strip)] px-1 py-0 font-condensed text-[9px] font-extrabold uppercase tracking-wider text-[var(--sheet-ink)]"
+                            >
+                              <Lock className="h-2.5 w-2.5" />
+                              ORIGEM
+                            </span>
+                          )}
                         </div>
 
                         {/* DADOS Column: (AGI) + live dice count */}
@@ -1137,30 +1337,49 @@ export function SurvivorSheet({
                         <div className="col-span-3 flex items-center justify-end gap-1.5">
                           {(["T", "V", "E"] as const).map((tier) => {
                             const active = st.training === tier;
-                            const tierLabel =
-                              tier === "T"
-                                ? "Treinado (+5)"
-                                : tier === "V"
-                                  ? "Veterano (+10)"
-                                  : "Expert (+15)";
+                            const lockedOriginUntoggle =
+                              !isGm && isOriginLocked && active && tier === "T";
+                            const isDisabled =
+                              readOnly ||
+                              lockedOriginUntoggle ||
+                              blockedByIntLimiter;
+                            const tierLabel = lockedOriginUntoggle
+                              ? `Treinada automaticamente pela Origem ${matchedOrigin?.name || character.origin}`
+                              : blockedByIntLimiter
+                                ? `Limite de 1 + Intelecto (${skillSlots.totalClassSlots}) perícias atingido! Desmarque outra perícia ou aumente Intelecto.`
+                                : tier === "T"
+                                  ? "Treinado (+5)"
+                                  : tier === "V"
+                                    ? "Veterano (+10)"
+                                    : "Expert (+15)";
                             return (
                               <button
                                 key={tier}
                                 type="button"
-                                disabled={readOnly}
+                                disabled={isDisabled}
                                 title={tierLabel}
                                 aria-label={`${skill.name} — ${tierLabel}`}
                                 onClick={() =>
                                   updateSkill(skill.id, {
-                                    training: active ? "none" : tier,
-                                    marked: !active ? true : st.marked,
+                                    training: active
+                                      ? isOriginLocked
+                                        ? "T"
+                                        : "none"
+                                      : tier,
+                                    marked:
+                                      !active || isOriginLocked
+                                        ? true
+                                        : st.marked,
                                   })
                                 }
                                 className={cn(
                                   "flex h-4 w-4 items-center justify-center border border-[var(--sheet-border)] font-condensed text-[10px] font-extrabold transition-colors",
                                   active
                                     ? "bg-[var(--sheet-ink)] text-[var(--sheet-paper)]"
-                                    : "bg-transparent text-[var(--sheet-ink-muted)]/60 hover:text-[var(--sheet-ink)]"
+                                    : "bg-transparent text-[var(--sheet-ink-muted)]/60 hover:text-[var(--sheet-ink)]",
+                                  isDisabled
+                                    ? "cursor-not-allowed opacity-40"
+                                    : "cursor-pointer"
                                 )}
                               >
                                 {tier}

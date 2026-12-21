@@ -71,6 +71,7 @@ function buildSeedCharacter(
   >
 ): CharacterSheet {
   const stats = calculateSurvivorStats(params.attributes, params.stage, {
+    origin: params.origin,
     defenseEquip: params.defenseEquip,
     defenseOthers: params.defenseOthers,
   });

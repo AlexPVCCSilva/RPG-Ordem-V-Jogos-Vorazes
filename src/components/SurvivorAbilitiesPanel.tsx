@@ -57,6 +57,7 @@ export function SurvivorAbilitiesPanel({
 
   const abilities = character.abilities ?? [];
   const stats = calculateSurvivorStats(character.attributes, character.stage, {
+    origin: character.origin,
     peBonus: character.peBonus,
   });
 

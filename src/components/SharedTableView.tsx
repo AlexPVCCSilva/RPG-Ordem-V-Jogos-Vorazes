@@ -238,6 +238,7 @@ export function SharedTableView({ onInspectCharacter }: SharedTableViewProps) {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {visibleCharacters.map((char) => {
             const stats = calculateSurvivorStats(char.attributes, char.stage, {
+              origin: char.origin,
               pvBonus: char.pvBonus,
               peBonus: char.peBonus,
               sanBonus: char.sanBonus,

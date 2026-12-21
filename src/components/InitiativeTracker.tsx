@@ -464,7 +464,7 @@ export function InitiativeTracker() {
                 const st = calculateSurvivorStats(
                   linkedChar.attributes,
                   linkedChar.stage,
-                  { pvBonus: linkedChar.pvBonus }
+                  { origin: linkedChar.origin, pvBonus: linkedChar.pvBonus }
                 );
                 curHp = linkedChar.currentPv;
                 maxHp = st.maxPv;

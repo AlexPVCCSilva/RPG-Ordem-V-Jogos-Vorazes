@@ -9,9 +9,12 @@ import {
   Sun,
   Moon,
   ChevronRight,
+  Sparkles,
+  UserPlus,
 } from "lucide-react";
 import { useCampaign } from "@/context/CampaignContext";
 import { CapitolCrest } from "@/components/CapitolCrest";
+import { PlayerCreationWizard } from "@/components/PlayerCreationWizard";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import {
@@ -45,8 +48,10 @@ export function LoginView() {
   const [gmPassword, setGmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [creatingAccount, setCreatingAccount] = useState(false);
 
   const players = roster?.players ?? [];
+  const allowSelfRegister = roster?.allowPlayerSelfRegister !== false;
   const effectivePlayerId = selectedPlayerId || players[0]?.id || "";
 
   async function handlePlayerSubmit(e: React.FormEvent) {
@@ -135,6 +140,11 @@ export function LoginView() {
       </header>
 
       {/* Main Centered Portal */}
+      {creatingAccount ? (
+        <main className="relative z-10 mx-auto w-full max-w-5xl px-4 sm:px-6 py-6 flex-1">
+          <PlayerCreationWizard onCancel={() => setCreatingAccount(false)} />
+        </main>
+      ) : (
       <main className="relative z-10 mx-auto grid w-full max-w-5xl grid-cols-1 gap-8 px-6 py-8 lg:grid-cols-12 lg:items-center">
         {/* Left Column: Campaign Identity */}
         <section className="lg:col-span-5 flex flex-col items-center text-center lg:items-start lg:text-left space-y-5">
@@ -153,26 +163,6 @@ export function LoginView() {
               {roster?.campaignSubtitle ||
                 "Gerenciamento em tempo real de Dossiês de Sobreviventes, Rolagens Compartilhadas e Controle da Mesa."}
             </p>
-          </div>
-
-          <div className="w-full rounded-xl border border-border bg-card/60 p-4 text-left space-y-2">
-            <p className="font-condensed text-xs font-bold uppercase tracking-widest text-primary">
-              Credenciais de Demonstração Rápida
-            </p>
-            <div className="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground">
-              <p>
-                <strong className="text-foreground">Mestre (GM):</strong> senha{" "}
-                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-primary">
-                  capitol
-                </code>
-              </p>
-              <p>
-                <strong className="text-foreground">Jogadores Exemplo:</strong>{" "}
-                Lucas (<code className="font-mono text-foreground">1201</code>),
-                Marina (<code className="font-mono text-foreground">0702</code>),
-                Rafael (<code className="font-mono text-foreground">0303</code>)
-              </p>
-            </div>
           </div>
         </section>
 
@@ -219,6 +209,33 @@ export function LoginView() {
 
                 {/* PLAYER LOGIN TAB */}
                 <TabsContent value="player">
+                  {allowSelfRegister && (
+                    <div className="mb-4 rounded-xl border border-primary/40 bg-primary/10 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <p className="font-condensed text-sm font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                          <Sparkles className="h-4 w-4 shrink-0" />
+                          Novo Jogador na Campanha?
+                        </p>
+                        <p className="text-xs text-muted-foreground leading-snug">
+                          Crie seu usuário e monte sua ficha de Sobrevivente no Quiz passo a passo (Conceito, Atributos, Origem e Perícias).
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="gold"
+                        size="sm"
+                        onClick={() => {
+                          setError(null);
+                          setCreatingAccount(true);
+                        }}
+                        className="shrink-0 cursor-pointer"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        Criar Conta &amp; Ficha
+                      </Button>
+                    </div>
+                  )}
+
                   <form onSubmit={handlePlayerSubmit} className="space-y-4">
                     {players.length > 0 && (
                       <div className="space-y-2">
@@ -358,6 +375,7 @@ export function LoginView() {
           </Card>
         </section>
       </main>
+      )}
 
       <footer className="relative z-10 py-4 text-center text-xs text-muted-foreground">
         CAPITOL • Ficha Automatizada Classe Sobrevivente &amp; Mesa Compartilhada em Tempo Real

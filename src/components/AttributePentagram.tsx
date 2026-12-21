@@ -10,6 +10,9 @@ import { cn } from "@/lib/utils";
 interface AttributePentagramProps {
   attributes: AttributesState;
   readOnly?: boolean;
+  canDecrement?: (key: AttributeKey) => boolean;
+  canIncrement?: (key: AttributeKey) => boolean;
+  pointsRemainingBadge?: { remaining: number; maxCap: number } | null;
   onChangeAttribute: (key: AttributeKey, nextVal: number) => void;
   onRollAttribute: (key: AttributeKey) => void;
 }
@@ -40,10 +43,14 @@ const PENTAGON_NODES: {
 export function AttributePentagram({
   attributes,
   readOnly = false,
+  canDecrement,
+  canIncrement,
+  pointsRemainingBadge,
   onChangeAttribute,
   onRollAttribute,
 }: AttributePentagramProps) {
   return (
+    <div className="space-y-1.5">
     <div className="relative mx-auto w-full max-w-[390px] aspect-[400/375] select-none">
       {/* Underlying Geometric Ring, Spokes & Hexagons in SVG */}
       <svg
@@ -183,39 +190,79 @@ export function AttributePentagram({
 
             {/* Value Display & - / + Steppers */}
             <div className="mt-0.5 flex items-center gap-1">
-              {!readOnly && (
-                <button
-                  type="button"
-                  aria-label={`Diminuir ${info.full}`}
-                  onClick={() =>
-                    onChangeAttribute(node.key, Math.max(-2, value - 1))
-                  }
-                  className="flex h-5 w-5 items-center justify-center rounded border border-[var(--sheet-border)]/40 bg-[var(--sheet-paper)] text-[var(--sheet-ink)] transition-colors hover:bg-[var(--sheet-strip)]"
-                >
-                  <Minus className="h-2.5 w-2.5" />
-                </button>
-              )}
+              {!readOnly && (() => {
+                const decAllowed = canDecrement
+                  ? canDecrement(node.key)
+                  : value > -2;
+                return (
+                  <button
+                    type="button"
+                    disabled={!decAllowed}
+                    aria-label={`Diminuir ${info.full}`}
+                    title={
+                      decAllowed
+                        ? `Diminuir ${info.full}`
+                        : "Apenas um único atributo pode ser reduzido para 0 (mínimo permitido)."
+                    }
+                    onClick={() =>
+                      onChangeAttribute(node.key, Math.max(-2, value - 1))
+                    }
+                    className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border border-[var(--sheet-border)]/40 bg-[var(--sheet-paper)] text-[var(--sheet-ink)] transition-colors hover:bg-[var(--sheet-strip)] disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    <Minus className="h-2.5 w-2.5" />
+                  </button>
+                );
+              })()}
 
               <span className="min-w-[24px] text-center font-mono text-lg font-extrabold leading-none text-[var(--sheet-ink)]">
                 {value}
               </span>
 
-              {!readOnly && (
-                <button
-                  type="button"
-                  aria-label={`Aumentar ${info.full}`}
-                  onClick={() =>
-                    onChangeAttribute(node.key, Math.min(10, value + 1))
-                  }
-                  className="flex h-5 w-5 items-center justify-center rounded border border-[var(--sheet-border)]/40 bg-[var(--sheet-paper)] text-[var(--sheet-ink)] transition-colors hover:bg-[var(--sheet-strip)]"
-                >
-                  <Plus className="h-2.5 w-2.5" />
-                </button>
-              )}
+              {!readOnly && (() => {
+                const incAllowed = canIncrement
+                  ? canIncrement(node.key)
+                  : value < 10;
+                return (
+                  <button
+                    type="button"
+                    disabled={!incAllowed}
+                    aria-label={`Aumentar ${info.full}`}
+                    title={
+                      incAllowed
+                        ? `Aumentar ${info.full}`
+                        : "Sem pontos de atributo restantes ou limite máximo do estágio atingido."
+                    }
+                    onClick={() =>
+                      onChangeAttribute(node.key, Math.min(10, value + 1))
+                    }
+                    className="flex h-5 w-5 cursor-pointer items-center justify-center rounded border border-[var(--sheet-border)]/40 bg-[var(--sheet-paper)] text-[var(--sheet-ink)] transition-colors hover:bg-[var(--sheet-strip)] disabled:cursor-not-allowed disabled:opacity-30"
+                  >
+                    <Plus className="h-2.5 w-2.5" />
+                  </button>
+                );
+              })()}
             </div>
           </div>
         );
       })}
+    </div>
+    {!readOnly && pointsRemainingBadge && (
+      <div className="mx-auto flex max-w-[360px] items-center justify-between rounded border border-[var(--sheet-border)]/60 bg-[var(--sheet-strip)]/75 px-2.5 py-1 text-[11px] font-condensed uppercase tracking-wider text-[var(--sheet-ink)]">
+        <span>
+          Pontos de Atributo:{" "}
+          <strong className="font-mono">
+            {pointsRemainingBadge.remaining > 0
+              ? `+${pointsRemainingBadge.remaining} restante(s)`
+              : pointsRemainingBadge.remaining === 0
+                ? "0 (Completo)"
+                : `${pointsRemainingBadge.remaining} acima`}
+          </strong>
+        </span>
+        <span className="font-mono text-[10px] text-[var(--sheet-ink-muted)]">
+          Máx {pointsRemainingBadge.maxCap} • Até 1 em 0
+        </span>
+      </div>
+    )}
     </div>
   );
 }

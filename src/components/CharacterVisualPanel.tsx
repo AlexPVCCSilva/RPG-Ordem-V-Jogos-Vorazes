@@ -54,6 +54,7 @@ export function CharacterVisualPanel({
   const [portraitDialogOpen, setPortraitDialogOpen] = useState(false);
 
   const stats = calculateSurvivorStats(character.attributes, character.stage, {
+    origin: character.origin,
     pvBonus: character.pvBonus,
     peBonus: character.peBonus,
     sanBonus: character.sanBonus,
@@ -266,6 +267,11 @@ export function CharacterVisualPanel({
                     ? ` • ${character.districtDetail}`
                     : ""}
                 </p>
+                {character.concept && (
+                  <p className="mt-1.5 max-w-2xl text-xs text-muted-foreground/90 italic leading-relaxed">
+                    &ldquo;{character.concept}&rdquo;
+                  </p>
+                )}
               </div>
 
               {/* Current Status Tag */}

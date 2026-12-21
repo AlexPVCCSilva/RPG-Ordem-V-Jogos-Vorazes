@@ -28,12 +28,16 @@ import {
   type ThreatTemplate,
   ATTRIBUTE_LABELS,
   CAPITOL_SKILLS,
+  calculateSurvivorAttributeBudget,
+  calculateSurvivorSkillSlots,
   calculateSurvivorStats,
   createDefaultAbilitiesForPath,
   createDefaultSkillsMap,
+  findOriginDefinition,
   formatAttributeDicePool,
   getSkillTotalBonus,
   getTrainingBonus,
+  reconcileCharacterOriginAndSkills,
 } from "../shared/rpg.ts";
 
 const PORT = Number(process.env.PORT || 3001);
@@ -315,6 +319,7 @@ async function startServer() {
       campaignSubtitle: db.state.campaignSubtitle,
       currentSessionLabel: db.state.currentSessionLabel,
       gmDisplayName: db.gmDisplayName,
+      allowPlayerSelfRegister: db.state.allowPlayerSelfRegister !== false,
       players: db.state.players.map((p) => {
         const char = db.state.characters.find((c) => c.id === p.characterId);
         return {
@@ -327,6 +332,219 @@ async function startServer() {
           portraitUrl: char?.portraitUrl ?? "",
         };
       }),
+    });
+  });
+
+  /**
+   * Public Self-Registration + Step-by-Step Sobrevivente Character Quiz Endpoint
+   */
+  app.post("/api/public/register", async (req, res) => {
+    const db = await loadDb();
+    if (db.state.allowPlayerSelfRegister === false) {
+      res.status(403).json({
+        error:
+          "O cadastro aberto de novos jogadores foi fechado pelo Mestre. Solicite seu acesso ao GM.",
+      });
+      return;
+    }
+
+    const {
+      playerName,
+      username,
+      accessCode,
+      characterName,
+      concept = "",
+      appearance = "",
+      district = "Distrito 12",
+      districtDetail = "",
+      portraitUrl = "",
+      attributes,
+      origin,
+      selectedSkillIds = [],
+    } = req.body as {
+      playerName?: string;
+      username?: string;
+      accessCode?: string;
+      characterName?: string;
+      concept?: string;
+      appearance?: string;
+      district?: string;
+      districtDetail?: string;
+      portraitUrl?: string;
+      attributes?: CharacterSheet["attributes"];
+      origin?: string;
+      selectedSkillIds?: string[];
+    };
+
+    if (!playerName?.trim() || !accessCode?.trim() || !characterName?.trim()) {
+      res.status(400).json({
+        error:
+          "Preencha seu Nome, Senha/PIN de Acesso e o Nome do seu Personagem.",
+      });
+      return;
+    }
+
+    const cleanUsername = (
+      username?.trim() ||
+      playerName
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, ".")
+        .replace(/^\.+|\.+$/g, "")
+    ).toLowerCase();
+
+    if (!cleanUsername) {
+      res.status(400).json({ error: "Informe um nome de usuário válido." });
+      return;
+    }
+
+    if (
+      db.state.players.some(
+        (p) => p.username.toLowerCase() === cleanUsername
+      )
+    ) {
+      res.status(400).json({
+        error: `O usuário "${cleanUsername}" já está em uso. Escolha outro nome de usuário.`,
+      });
+      return;
+    }
+
+    const safeAttrs: CharacterSheet["attributes"] = attributes
+      ? {
+          agi: Number(attributes.agi ?? 1),
+          for: Number(attributes.for ?? 1),
+          int: Number(attributes.int ?? 1),
+          pre: Number(attributes.pre ?? 1),
+          vig: Number(attributes.vig ?? 1),
+        }
+      : { agi: 1, for: 1, int: 1, pre: 1, vig: 1 };
+
+    const attrBudget = calculateSurvivorAttributeBudget(safeAttrs, 1, 0);
+    if (!attrBudget.isValid) {
+      res.status(400).json({
+        error:
+          "Distribuição de atributos inválida para Sobrevivente (começa em 1, +3 pontos, máx. 1 atributo reduzido a 0, valor máximo 3).",
+      });
+      return;
+    }
+
+    const originDef = findOriginDefinition(origin);
+    const resolvedOriginName = originDef ? originDef.name : (origin || "").trim();
+
+    const baseSkills = createDefaultSkillsMap();
+    const originSet = new Set(originDef?.trainedSkills ?? []);
+    const allowedClassSlots =
+      1 + Math.max(0, safeAttrs.int) + (originDef?.extraSkillChoices ?? 0);
+
+    let usedSlots = 0;
+    for (const skId of selectedSkillIds) {
+      if (originSet.has(skId)) continue;
+      if (baseSkills[skId] && usedSlots < allowedClassSlots) {
+        baseSkills[skId] = {
+          marked: true,
+          training: "T",
+          otherBonus: 0,
+          fromOrigin: false,
+        };
+        usedSlots++;
+      }
+    }
+
+    const reconciled = reconcileCharacterOriginAndSkills({
+      nextOrigin: resolvedOriginName,
+      nextInt: safeAttrs.int,
+      nextStage: 1,
+      skills: baseSkills,
+      abilities: createDefaultAbilitiesForPath("Sobrevivente"),
+      enforceSkillLimit: true,
+    });
+
+    const stats = calculateSurvivorStats(safeAttrs, 1, {
+      origin: resolvedOriginName,
+    });
+
+    const playerId = `player-${crypto.randomUUID().slice(0, 8)}`;
+    const characterId = `char-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+
+    const newCharacter: CharacterSheet = {
+      id: characterId,
+      playerId,
+      characterName: characterName.trim(),
+      playerName: playerName.trim(),
+      concept: concept.trim(),
+      origin: resolvedOriginName,
+      district: district.trim() || "Distrito 12",
+      districtDetail: districtDetail.trim(),
+      stage: 1,
+      survivorPath: "Durão",
+      abilities: reconciled.abilities,
+      weapons: [],
+      inventoryItems: [],
+      carryBonus: 0,
+      sponsorFavor: originDef?.id === "magnata" ? 50 : 35,
+      extraSkillSlots: 0,
+      extraAttrPoints: 0,
+      portraitUrl: portraitUrl.trim(),
+      appearance: appearance.trim() || concept.trim(),
+      statusLabel: "Ativo",
+      conditions: [],
+      visibleOnTable: true,
+      attributes: safeAttrs,
+      currentPv: stats.maxPv,
+      pvBonus: 0,
+      currentPe: stats.maxPe,
+      peBonus: 0,
+      currentSan: stats.maxSan,
+      sanBonus: 0,
+      defenseEquip: 0,
+      defenseOthers: 0,
+      skills: reconciled.skills,
+      inventoryNotes: "",
+      personalNotes: concept.trim()
+        ? `Conceito: ${concept.trim()}`
+        : "",
+      updatedAt: now,
+    };
+
+    const newPlayer: PlayerProfile = {
+      id: playerId,
+      name: playerName.trim(),
+      username: cleanUsername,
+      accessCode: accessCode.trim(),
+      characterId,
+      accentColor: "#C9A24D",
+      createdAt: now,
+    };
+
+    db.state.players.push(newPlayer);
+    db.state.characters.push(newCharacter);
+    appendSessionLog(
+      db,
+      "sistema",
+      `Novo Sobrevivente registrado: ${newCharacter.characterName} (Jogador: ${newPlayer.name} • Origem: ${resolvedOriginName || "Livre"})`
+    );
+
+    const token = crypto.randomUUID();
+    const session: SessionRecord = {
+      token,
+      role: "player",
+      playerId: newPlayer.id,
+      characterId: newCharacter.id,
+      displayName: newPlayer.name,
+      createdAt: Date.now(),
+    };
+    sessions.set(token, session);
+    db.sessions = Object.fromEntries(sessions.entries());
+
+    await saveDb(db);
+    broadcastState(db, "state_sync");
+
+    res.json({
+      session,
+      state: sanitizeStateForRole(db.state, session),
     });
   });
 
@@ -439,6 +657,7 @@ async function startServer() {
 
     const prev = db.state.characters[idx];
     const prevStats = calculateSurvivorStats(prev.attributes, prev.stage, {
+      origin: prev.origin,
       pvBonus: prev.pvBonus,
       peBonus: prev.peBonus,
       sanBonus: prev.sanBonus,
@@ -448,8 +667,21 @@ async function startServer() {
 
     const patch = req.body as Partial<CharacterSheet>;
 
+    const nextStage = Math.max(
+      1,
+      Math.min(20, Number(patch.stage ?? prev.stage) || 1)
+    );
+    const nextExtraAttrPoints =
+      session.role === "gm"
+        ? Number(patch.extraAttrPoints ?? prev.extraAttrPoints ?? 0) || 0
+        : Number(prev.extraAttrPoints ?? 0) || 0;
+    const nextExtraSkillSlots =
+      session.role === "gm"
+        ? Number(patch.extraSkillSlots ?? prev.extraSkillSlots ?? 0) || 0
+        : Number(prev.extraSkillSlots ?? 0) || 0;
+
     // Players cannot toggle table visibility of their own character to hide from GM
-    const nextAttributes = patch.attributes
+    const candidateAttributes = patch.attributes
       ? {
           agi: Number(patch.attributes.agi ?? prev.attributes.agi),
           for: Number(patch.attributes.for ?? prev.attributes.for),
@@ -459,10 +691,66 @@ async function startServer() {
         }
       : prev.attributes;
 
-    const nextStage = Math.max(
-      1,
-      Math.min(20, Number(patch.stage ?? prev.stage) || 1)
-    );
+    // Enforce Sobrevivente attribute point rules when a Player edits attributes
+    if (patch.attributes && session.role !== "gm") {
+      const budget = calculateSurvivorAttributeBudget(
+        candidateAttributes,
+        nextStage,
+        nextExtraAttrPoints
+      );
+      if (!budget.isValid) {
+        res.status(400).json({
+          error:
+            budget.zeroCount > 1
+              ? "Regra de Sobrevivente: você só pode reduzir um único atributo para 0."
+              : budget.pointsRemaining < 0
+                ? "Sem pontos de atributo disponíveis para aumentar."
+                : `Valor máximo de atributo neste estágio é ${budget.maxAttrCap}.`,
+        });
+        return;
+      }
+    }
+    const nextAttributes = candidateAttributes;
+
+    const nextOrigin =
+      patch.origin !== undefined ? patch.origin.trim() : prev.origin;
+    const originChanged = nextOrigin !== prev.origin;
+
+    // Merge incoming skills, then automatically reconcile Origin trained skills + 1 + Intelecto limiter!
+    const mergedSkills = patch.skills
+      ? { ...prev.skills, ...patch.skills }
+      : prev.skills;
+
+    // If a player manually edited skills, reject if trying to exceed 1 + INT slots
+    if (patch.skills && session.role !== "gm" && !originChanged) {
+      const checkSlots = calculateSurvivorSkillSlots(
+        nextAttributes.int,
+        nextOrigin,
+        mergedSkills,
+        nextExtraSkillSlots
+      );
+      if (checkSlots.isOverLimit) {
+        res.status(400).json({
+          error: `Limite de Perícias atingido (${checkSlots.totalClassSlots} = 1 + Intelecto). Aumente Intelecto ou desmarque uma perícia escolhida.`,
+        });
+        return;
+      }
+    }
+
+    const reconciled = reconcileCharacterOriginAndSkills({
+      prevOrigin: prev.origin,
+      nextOrigin,
+      nextInt: nextAttributes.int,
+      nextStage,
+      skills: mergedSkills,
+      abilities: patch.abilities ?? prev.abilities,
+      extraSkillSlots: nextExtraSkillSlots,
+      enforceSkillLimit:
+        session.role !== "gm" ||
+        originChanged ||
+        nextAttributes.int < prev.attributes.int,
+    });
+
     const nextPvBonus = Number(patch.pvBonus ?? prev.pvBonus) || 0;
     const nextPeBonus = Number(patch.peBonus ?? prev.peBonus) || 0;
     const nextSanBonus = Number(patch.sanBonus ?? prev.sanBonus) || 0;
@@ -470,6 +758,7 @@ async function startServer() {
     const nextDefenseOthers = Number(patch.defenseOthers ?? prev.defenseOthers) || 0;
 
     const nextStats = calculateSurvivorStats(nextAttributes, nextStage, {
+      origin: nextOrigin,
       pvBonus: nextPvBonus,
       peBonus: nextPeBonus,
       sanBonus: nextSanBonus,
@@ -506,6 +795,9 @@ async function startServer() {
           ? (patch.visibleOnTable ?? prev.visibleOnTable)
           : prev.visibleOnTable,
       stage: nextStage,
+      origin: nextOrigin,
+      extraAttrPoints: nextExtraAttrPoints,
+      extraSkillSlots: nextExtraSkillSlots,
       attributes: nextAttributes,
       pvBonus: nextPvBonus,
       peBonus: nextPeBonus,
@@ -515,7 +807,8 @@ async function startServer() {
       currentPv: nextCurrentPv,
       currentPe: nextCurrentPe,
       currentSan: nextCurrentSan,
-      skills: patch.skills ? { ...prev.skills, ...patch.skills } : prev.skills,
+      skills: reconciled.skills,
+      abilities: reconciled.abilities,
       updatedAt: new Date().toISOString(),
     };
 
@@ -1327,6 +1620,7 @@ async function startServer() {
     }
 
     const stats = calculateSurvivorStats(char.attributes, char.stage, {
+      origin: char.origin,
       pvBonus: char.pvBonus,
       peBonus: char.peBonus,
       sanBonus: char.sanBonus,
@@ -1530,19 +1824,30 @@ async function startServer() {
     const now = new Date().toISOString();
 
     const defaultAttrs = { agi: 1, for: 1, int: 1, pre: 1, vig: 1 };
-    const stats = calculateSurvivorStats(defaultAttrs, Number(stage) || 1);
+    const cleanOrigin = origin.trim();
+    const stats = calculateSurvivorStats(defaultAttrs, Number(stage) || 1, {
+      origin: cleanOrigin,
+    });
+    const reconciled = reconcileCharacterOriginAndSkills({
+      nextOrigin: cleanOrigin,
+      nextInt: defaultAttrs.int,
+      nextStage: stats.stage,
+      skills: createDefaultSkillsMap(),
+      abilities: createDefaultAbilitiesForPath("Durão"),
+      enforceSkillLimit: false,
+    });
 
     const newCharacter: CharacterSheet = {
       id: characterId,
       playerId,
       characterName: characterName.trim(),
       playerName: playerName.trim(),
-      origin: origin.trim(),
+      origin: cleanOrigin,
       district: district.trim(),
       districtDetail: districtDetail.trim(),
       stage: stats.stage,
       survivorPath: "Durão",
-      abilities: createDefaultAbilitiesForPath("Durão"),
+      abilities: reconciled.abilities,
       portraitUrl: portraitUrl.trim(),
       appearance: "",
       statusLabel: "Ativo",
@@ -1557,7 +1862,7 @@ async function startServer() {
       sanBonus: 0,
       defenseEquip: 0,
       defenseOthers: 0,
-      skills: createDefaultSkillsMap(),
+      skills: reconciled.skills,
       inventoryNotes: "",
       personalNotes: "",
       updatedAt: now,
@@ -1646,12 +1951,14 @@ async function startServer() {
       currentSessionLabel,
       gmDisplayName,
       newGmPassword,
+      allowPlayerSelfRegister,
     } = req.body as {
       campaignName?: string;
       campaignSubtitle?: string;
       currentSessionLabel?: string;
       gmDisplayName?: string;
       newGmPassword?: string;
+      allowPlayerSelfRegister?: boolean;
     };
 
     if (campaignName?.trim()) db.state.campaignName = campaignName.trim();
@@ -1660,6 +1967,9 @@ async function startServer() {
     if (currentSessionLabel !== undefined)
       db.state.currentSessionLabel = currentSessionLabel.trim();
     if (gmDisplayName?.trim()) db.gmDisplayName = gmDisplayName.trim();
+    if (allowPlayerSelfRegister !== undefined) {
+      db.state.allowPlayerSelfRegister = Boolean(allowPlayerSelfRegister);
+    }
     if (newGmPassword?.trim()) {
       db.gmPasswordHash = hashSecret(newGmPassword.trim());
     }
