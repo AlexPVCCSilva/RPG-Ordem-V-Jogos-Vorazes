@@ -628,14 +628,24 @@ function isSupabaseConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_KEY);
 }
 
+function getSupabaseHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: SUPABASE_KEY,
+    ...extra,
+  };
+  // Legacy JWT service_role keys (eyJ...) also use Authorization: Bearer;
+  // New sb_secret_... keys must only use apikey (Bearer triggers Invalid JWT).
+  if (!SUPABASE_KEY.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${SUPABASE_KEY}`;
+  }
+  return headers;
+}
+
 async function loadFromSupabase(): Promise<StoredDatabase | null> {
   const res = await fetch(
     `${SUPABASE_URL}/rest/v1/campaign_store?id=eq.${encodeURIComponent(SUPABASE_ROW_ID)}&select=data`,
     {
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-      },
+      headers: getSupabaseHeaders(),
     }
   );
   if (!res.ok) {
@@ -650,12 +660,10 @@ async function saveToSupabase(nextDb: StoredDatabase): Promise<void> {
     `${SUPABASE_URL}/rest/v1/campaign_store?on_conflict=id`,
     {
       method: "POST",
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
+      headers: getSupabaseHeaders({
         "Content-Type": "application/json",
         Prefer: "resolution=merge-duplicates,return=minimal",
-      },
+      }),
       body: JSON.stringify({
         id: SUPABASE_ROW_ID,
         data: nextDb,
